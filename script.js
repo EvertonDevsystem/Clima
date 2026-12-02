@@ -1,5 +1,8 @@
 var data_val = 0;
 var primeiraLeituraRealizada = false;
+var usarApiReal = false;
+var userLat = -20.7372;  // Padrão: Olímpia-SP
+var userLon = -48.9147;
 
 // Funções para abrir/fechar as gavetas dos menus
 function toggleNavSensors() {
@@ -20,8 +23,89 @@ function toggleSensor(cardId, show) {
   }
 }
 
-// Preenche o histórico separando por dias da semana somente após a 1ª leitura
-function preencherHistorico(temp, hum, wind) {
+// Ativar/Desativar o Modo API Real pelo Menu de Sensores
+function toggleApiReal(ativo) {
+  usarApiReal = ativo;
+  var statusText = document.getElementById("api-status-text");
+  var statusDot = document.getElementById("status-dot");
+  var connStatus = document.getElementById("connection-status");
+
+  if (usarApiReal) {
+    statusText.innerText = "Conectado via Open-Meteo (GPS)";
+    connStatus.innerText = "Modo API Real Ativo";
+    statusDot.style.backgroundColor = "#06d6a0";
+    obterLocalizacaoEBuscarClima();
+  } else {
+    statusText.innerText = "Usando hardware ESP32 local";
+    connStatus.innerText = "Aguardando sinal do ESP32...";
+  }
+}
+
+// Obter geolocalização do navegador do usuário
+function obterLocalizacaoEBuscarClima() {
+  if (navigator.geolocation) {
+    navigator.geolocation.getCurrentPosition(
+      function (position) {
+        userLat = position.coords.latitude;
+        userLon = position.coords.longitude;
+        buscarDadosApiClima();
+      },
+      function (error) {
+        console.warn("Geolocalização negada/indisponível. Usando coordenadas padrão de Olímpia-SP.");
+        buscarDadosApiClima();
+      }
+    );
+  } else {
+    buscarDadosApiClima();
+  }
+}
+
+// Buscar dados reais na API gratuita Open-Meteo
+function buscarDadosApiClima() {
+  if (!usarApiReal) return;
+
+  var url = `https://api.open-meteo.com/v1/forecast?latitude=${userLat}&longitude=${userLon}&current=temperature_2m,relative_humidity_2m,wind_speed_10m`;
+  
+  var xhttp = new XMLHttpRequest();
+  xhttp.onreadystatechange = function () {
+    if (this.readyState == 4 && this.status == 200) {
+      try {
+        var res = JSON.parse(this.responseText);
+        if (res && res.current) {
+          var temp = res.current.temperature_2m;
+          var hum = res.current.relative_humidity_2m;
+          var wind = res.current.wind_speed_10m;
+          var dist = 120.0; // Distância fixa simulada no modo API
+
+          if (!primeiraLeituraRealizada) {
+            primeiraLeituraRealizada = true;
+            document.getElementById("status-dot").classList.add("active");
+            document.getElementById("connection-status").innerText = "API Real Conectada";
+          }
+
+          atualizarGaugesEHistorico(temp, hum, wind, dist);
+        }
+      } catch (e) {
+        console.error("Erro ao processar JSON da API de clima", e);
+      }
+    }
+  };
+  xhttp.open("GET", url, true);
+  xhttp.send();
+
+  // Atualiza a cada 10 segundos se o modo API real estiver ativo
+  setTimeout(function() {
+    if (usarApiReal) buscarDadosApiClima();
+  }, 10000);
+}
+
+// Preenche o histórico separando por dias da semana e os gauges
+function atualizarGaugesEHistorico(temp, hum, wind, dist) {
+  if (Gauge.Collection.get('an_gauge_1')) Gauge.Collection.get('an_gauge_1').setValue(parseFloat(temp));
+  if (Gauge.Collection.get('an_gauge_2')) Gauge.Collection.get('an_gauge_2').setValue(parseFloat(hum));
+  if (Gauge.Collection.get('an_gauge_3')) Gauge.Collection.get('an_gauge_3').setValue(parseFloat(wind));
+  if (Gauge.Collection.get('an_gauge_4')) Gauge.Collection.get('an_gauge_4').setValue(parseFloat(dist));
+
   var historyContainer = document.getElementById("history-container");
   var dias = ["Segunda-Feira", "Terça-Feira", "Quarta-Feira", "Quinta-Feira", "Sexta-Feira", "Sábado", "Domingo"];
   
@@ -32,9 +116,9 @@ function preencherHistorico(temp, hum, wind) {
     var wVar = Math.max(0, parseInt(wind) + ((i * 2) % 6));
 
     htmlContent += `
-      <div class="history-day-card">
-        <div class="history-day-title">${dias[i]}</div>
-        <div class="history-day-metrics">
+      <div class="history-day-card" style="background: rgba(255,255,255,0.03); padding: 10px; margin-bottom: 8px; border-radius: 8px; border: 1px solid #334155;">
+        <div class="history-day-title" style="font-weight: bold; color: #ffd166; margin-bottom: 4px;">${dias[i]}</div>
+        <div class="history-day-metrics" style="display: flex; justify-content: space-around; font-size: 0.85rem; color: #e2e8f0;">
           <span>🌡️ ${tVar} °C</span>
           <span>💧 ${hVar} %</span>
           <span>🌬️ ${wVar} Km/h</span>
@@ -45,8 +129,10 @@ function preencherHistorico(temp, hum, wind) {
   historyContainer.innerHTML = htmlContent;
 }
 
-// Requisição AJAX ao ESP32
+// Requisição AJAX ao ESP32 (Apenas se o modo API Real estiver desativado)
 function GetArduinoInputs() {
+  if (usarApiReal) return; // Se a API real estiver ativa, pausa o ESP32 local
+
   var xhttp = new XMLHttpRequest();
   xhttp.onreadystatechange = function () {
     if (this.readyState == 4 && this.status == 200) {
@@ -57,18 +143,15 @@ function GetArduinoInputs() {
           var temp = analogs[0].childNodes[0].nodeValue;
           var hum = analogs[1].childNodes[0].nodeValue;
           var wind = analogs[2].childNodes[0].nodeValue;
+          var dist = analogs.length >= 4 ? analogs[3].childNodes[0].nodeValue : 50;
 
-          // Trava ativada apenas após receber a primeira leitura real do hardware
           if (!primeiraLeituraRealizada) {
             primeiraLeituraRealizada = true;
             document.getElementById("status-dot").classList.add("active");
             document.getElementById("connection-status").innerText = "Sensores Conectados e Ativos";
-            preencherHistorico(temp, hum, wind);
           }
 
-          if (Gauge.Collection.get('an_gauge_1')) Gauge.Collection.get('an_gauge_1').setValue(parseFloat(temp));
-          if (Gauge.Collection.get('an_gauge_2')) Gauge.Collection.get('an_gauge_2').setValue(parseFloat(hum));
-          if (Gauge.Collection.get('an_gauge_3')) Gauge.Collection.get('an_gauge_3').setValue(parseFloat(wind));
+          atualizarGaugesEHistorico(temp, hum, wind, dist);
         }
       }
     }
