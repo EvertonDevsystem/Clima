@@ -34,6 +34,17 @@
       <span>Distância</span>
       <input type="checkbox" id="toggle-dist" checked onchange="toggleSensor('card-dist', this.checked)">
     </label>
+
+    <hr class="menu-divider">
+
+    <!-- Nova opção de Modo API Real -->
+    <div class="switch-group" style="background: rgba(6, 214, 160, 0.05); border-radius: 8px; margin: 0 10px;">
+      <span style="font-weight: bold; color: #06d6a0;">🌐 Modo API Real</span>
+      <input type="checkbox" id="toggle-real-api" onchange="toggleApiReal(this.checked)">
+    </div>
+    <div id="api-status-text" style="font-size: 0.8rem; color: #94a3b8; margin-top: 8px; padding: 0 20px;">
+      Usando hardware ESP32 local
+    </div>
   </div>
 
   <!-- Menu Direito: Histórico da Semana -->
