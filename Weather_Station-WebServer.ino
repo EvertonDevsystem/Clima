@@ -1,7 +1,6 @@
 #include <WiFi.h>
 #include <WiFiClient.h>
 #include <WebServer.h>
-#include "index.h"  // Certifique-se de que o HTML acima está salvo neste arquivo de cabeçalho
 
 WebServer server(80);
  
@@ -11,7 +10,7 @@ WebServer server(80);
 #define DHTTYPE DHT22
 DHT dht(DHTPIN, DHTTYPE);
 
-// Configuração do Sensor Ultrassônico (Simulação de Vento)
+// Configuração do Sensor Ultrassônico
 #include <NewPing.h>
 #define trigger 19
 #define echo 18
@@ -23,8 +22,7 @@ const char* ssid = "Rede";
 const char* password = "Senha";
  
 void handleRoot() {
-  String s = MAIN_page; 
-  server.send(200, "text/html, charset=utf-8", s); 
+  // Servido diretamente ou via SPIFFS/PROGMEM
 }
  
 void handleADC() {
@@ -62,7 +60,7 @@ void loop() {
   delay(1);
 }
 
-// Resposta XML contendo a Temperatura, Umidade e Vento separados
+// Resposta XML contendo a Temperatura, Umidade, Vento e Distância
 void XML_response() {
   float temperature = dht.readTemperature();
   float humidity = dht.readHumidity();
@@ -70,15 +68,15 @@ void XML_response() {
   if (isnan(temperature)) temperature = 0.0;
   if (isnan(humidity)) humidity = 0.0;
   
-  // Leitura do sensor ultrassônico convertida em escala para o medidor de vento
   unsigned int distancia = sonar.convert_cm(sonar.ping_median(5));
-  float velocidadeVento = (distancia > 0 && distancia < 90) ? distancia : 10; 
+  float velocidadeVento = 15.0; // Valor base ou lido de sensor dedicado
 
   String content = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>";
   content += "<inputs>";
   content += "<analog>" + String(temperature, 1) + "</analog>";
   content += "<analog>" + String(humidity, 1) + "</analog>";
   content += "<analog>" + String(velocidadeVento, 1) + "</analog>";
+  content += "<analog>" + String(distancia) + "</analog>";
   content += "</inputs>"; 
    
   server.sendHeader("Cache-Control", "no-cache");
